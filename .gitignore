@@ -1,0 +1,13 @@
+*.exe
+*.log
+*.dat
+*.tmp
+*.tgz
+*.zip
+*.pdb
+.env*
+.vs/
+bin/
+obj/
+settings.ini
+video-links.json
