@@ -74,8 +74,8 @@ sealed class QuickChoice {
  // bottom band and OCR the actual visible frame only after the click.
  public static Rectangle GenericZone(Rectangle area){
   if(area.Width<300||area.Height<220)return Rectangle.Empty;
-  return Rectangle.FromLTRB(area.Left+area.Width/20,area.Top+area.Height*76/100,
-   area.Right-area.Width/20,area.Top+area.Height*95/100);
+  return Rectangle.FromLTRB(area.Left,area.Top+area.Height*75/100,
+   area.Right,area.Top+area.Height*97/100);
  }
  public static int[] Pick(WordMap map,Point start,Point end){
   var a=new Point(start.X-map.Area.X,start.Y-map.Area.Y);
@@ -250,7 +250,40 @@ sealed class QuickLookup : IDisposable {
  bool Current(Sample s){
   return session.Matches(s)&&Math.Abs(s.time-session.At)<(s.kind==PlayerKind.Mpc?.65:.9)&&activeArea(s)==area;
  }
+ static readonly System.Threading.SemaphoreSlim readGate=new System.Threading.SemaphoreSlim(1,1);
+ static bool ContainsWord(Caption c,Rectangle bounds,Point p){
+  if(c==null||c.Words.Count==0)return false;
+  var map=new WordMap(c,bounds);
+  return QuickChoice.Pick(map,p,p)!=null;
+ }
+ // Use the actual screen coordinates for every pass, including clipped
+ // rows at either side of a monitor and letterboxed local video frames.
+ internal static async Task<Caption> ReadPoint(Bitmap image,Rectangle region,Rectangle bounds,Point p){
+  int radius=Math.Max(32,bounds.Height/21);
+  var row=Rectangle.Intersect(region,new Rectangle(region.X,p.Y-radius,region.Width,2*radius));
+  if(row.Height>=28){
+   var local=row;local.Offset(-region.X,-region.Y);
+   using(var slice=image.Clone(local,image.PixelFormat)){
+    var hit=await Frame.ReadScreen(slice,row,p);
+    if(ContainsWord(hit,bounds,p))return hit;
+   }
+  }
+  return await Frame.ReadScreen(image,region,p);
+ }
+ internal static async Task<Caption> FileRow(string movie,double at,Rectangle bounds,Point p){
+  using(var frame=Frame.FromFile(movie,at)){
+   if(frame==null)return null;
+   var pic=View.Picture(bounds,frame.Width/1080.0);
+   int height=(int)Math.Round(pic.Height*frame.Height/1080.0);
+   var row=new Rectangle(pic.Left,pic.Bottom-height,pic.Width,height);
+   if(!row.Contains(p))return null;
+   return await Frame.ReadScreen(frame,row,p);
+  }
+ }
  async void Begin(Point p){
+  try{await BeginCore(p);}catch{if(!disposed)Dismiss();}
+ }
+ async Task BeginCore(Point p){
   var s=latest();
   if(disposed||Active||!allowed||s==null||s.title!=title||Control.ModifierKeys!=Keys.None||
      activeArea(s)!=area||!(path==null?QuickChoice.GenericZone(area):QuickChoice.Zone(area,season)).Contains(p)){
@@ -264,19 +297,29 @@ sealed class QuickLookup : IDisposable {
   session.Capture(s,at,pausedByUs);started=Ribbon.Now;
   first=p;released=read=false;seenPause=!pausedByUs;
   int id=++generation;string file=path;int layout=season;SubtitleText text=subtitles;string movie=videoPath;bool generic=path==null;
+  Rectangle bounds=area;
   Caption cap=null;
   try{
-   cap=await Task.Run(async delegate{
-    Caption result=null;
-    if(screen!=null){using(screen)result=await Frame.ReadScreen(screen,screenArea);}
-    else using(var image=Frame.FromFile(file,at)){
-     if(image!=null)result=await Frame.Read(image,layout);
-    }
-    if(result!=null&&result.Words.Count>0&&text==null&&generic&&!string.IsNullOrEmpty(movie)){
-     try{text=SubtitleText.LoadEmbedded(movie,at);}catch{}
-    }
-    return result;
-   });
+   using(screen){
+    await readGate.WaitAsync();
+    try{
+     if(disposed||id!=generation)return;
+     cap=await Task.Run(async delegate{
+      Caption result=null;
+      if(generic){
+       if(screen!=null)try{result=await ReadPoint(screen,screenArea,bounds,p);}catch{}
+       if(!ContainsWord(result,bounds,p)&&!string.IsNullOrEmpty(movie))
+        try{result=await FileRow(movie,at,bounds,p)??result;}catch{}
+      }else using(var image=Frame.FromFile(file,at)){
+       if(image!=null)result=await Frame.Read(image,layout);
+      }
+      if(result!=null&&result.Words.Count>0&&text==null&&generic&&!string.IsNullOrEmpty(movie)){
+       try{text=SubtitleText.LoadEmbedded(movie,at);}catch{}
+      }
+      return result;
+     });
+    }finally{readGate.Release();}
+   }
   }catch{}
   if(disposed||id!=generation)return;
   if(!Current(latest())){Reset();return;}

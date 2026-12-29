@@ -24,7 +24,7 @@ class MpcClock : IDisposable {
  static void Release(object v){if(v!=null && Marshal.IsComObject(v))Marshal.ReleaseComObject(v);}
  public void Dispose(){
   var g=graph;graph=null;seek=null;control=null;
-  if(g!=null&&Marshal.IsComObject(g)){try{Marshal.FinalReleaseComObject(g);}catch{}}
+  if(g!=null&&Marshal.IsComObject(g)){try{Marshal.ReleaseComObject(g);}catch{}}
  }
  public static List<MpcClock> Find(int desired=0) {
   IRunningObjectTable r;GetRunningObjectTable(0,out r); IBindCtx c;CreateBindCtx(0,out c);IEnumMoniker e;r.EnumRunning(out e);

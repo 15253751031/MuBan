@@ -105,36 +105,27 @@ sealed class LayerWindow:Form{
  protected override void OnPaint(PaintEventArgs e){}
  protected override void OnPaintBackground(PaintEventArgs e){}
  protected override void WndProc(ref Message m){if(m.Msg==0x84){m.Result=(IntPtr)(-1);return;}if(m.Msg==0x21){m.Result=(IntPtr)3;return;}base.WndProc(ref m);}
- [DllImport("user32.dll")]static extern IntPtr GetTopWindow(IntPtr parent);
  [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr window,uint relation);
- const uint GW_HWNDNEXT=2, SWP_NOSIZE=1, SWP_NOMOVE=2, SWP_NOACTIVATE=16, SWP_NOOWNERZORDER=512;
- IntPtr lastPlayer;
- double nextCheck;
+ [DllImport("user32.dll",EntryPoint="GetWindowLongW")]static extern int GetWindowLong(IntPtr h,int index);
+ const uint GW_HWNDPREV=3, SWP_KEEP=1|2|16|512;
+ static bool IsTopmost(IntPtr h){return (GetWindowLong(h,-20)&8)!=0;}
  public bool AbovePlayer {get;private set;}
- // Entering fullscreen promotes MPC-BE into the same topmost band as this form.
- // Check the order of these two windows only. Never activate or move the player.
- bool InFrontOf(IntPtr player){
-  var overlay=Handle;
-  var w=GetTopWindow(IntPtr.Zero);
-  for(int i=0;i<512&&w!=IntPtr.Zero;i++,w=GetWindow(w,GW_HWNDNEXT)){
-   if(w==overlay)return true;
-   if(w==player)return false;
-  }
-  return false;
- }
+ // Keep the transparent overlay immediately above the video, below every
+ // window already covering it. Never raise, activate or reparent the player.
  public void Place(Rectangle rc,IntPtr player){
-  bool moving=Bounds!=rc, opening=!Visible;
-  if(moving)Bounds=rc;
-  if(opening)Show();
-  var now=Ribbon.Now;
-  if(!opening&&!moving&&player==lastPlayer&&now<nextCheck)return;
-  lastPlayer=player;
-  nextCheck=now+.20;
-  AbovePlayer=InFrontOf(player);
-  if(opening||!AbovePlayer){
-   SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOMOVE|SWP_NOSIZE);
-   AbovePlayer=InFrontOf(player);
+  if(Bounds!=rc)Bounds=rc;
+  if(!Visible)Show();
+  var h=Handle;
+  bool top=IsTopmost(player);
+  if(IsTopmost(h)!=top)
+   SetWindowPos(h,top?(IntPtr)(-1):(IntPtr)(-2),0,0,0,0,SWP_KEEP);
+  var above=GetWindow(player,GW_HWNDPREV);
+  if(above!=h){
+   // Never insert an ordinary window into the always-on-top band.
+   if(above==IntPtr.Zero||(!top&&IsTopmost(above)))
+    above=top?(IntPtr)(-1):IntPtr.Zero;
+   SetWindowPos(h,above,0,0,0,0,SWP_KEEP);
   }
+  AbovePlayer=GetWindow(player,GW_HWNDPREV)==h;
  }
 }
-

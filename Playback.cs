@@ -100,18 +100,41 @@ sealed class Playback {
    }
   }finally{foreach(var p in processes)p.Dispose();foreach(var pot in pots.Values)pot.Dispose();}
  }
- public void Stop(){running=false;}
- public static bool SetPlayerRate(int pid,double rate){
-  if(pid<=0||rate<=0||double.IsNaN(rate)||double.IsInfinity(rate))return false;
-  var clocks=MpcClock.Find(pid);if(clocks.Count==0)return false;
-  MpcClock clock=null;foreach(var item in clocks){if(clock==null)clock=item;else item.Dispose();}
-  try{clock.seek.Rate=rate;return true;}catch{return false;}finally{clock.Dispose();}
+ // Only the playback thread communicates with the worker. Key-up replaces
+ // a queued acceleration, even when the player is busy seeking.
+ sealed class RateChange {
+  public Sample media;public double rate,until;public int attempts;
  }
-
+ readonly AutoResetEvent wake=new AutoResetEvent(false);
+ RateChange pending;
+ public bool SetPlayerRate(Sample s,double rate){
+  if(!running||!PlayerControl.Owns(s)||!(rate>0&&rate<=32))return false;
+  Interlocked.Exchange(ref pending,new RateChange{media=s,rate=rate,until=Ribbon.Now+1.2});
+  wake.Set();return true;
+ }
+ public void Stop(){
+  running=false;wake.Set();
+  if(thread.IsAlive)thread.Join(650);
+ }
+ void SendPending(MpcBridge bridge){
+  var change=Interlocked.CompareExchange(ref pending,null,null);
+  if(change==null)return;
+  Sample state;bool applied;
+  var media=change.media;
+  // Drop stale requests when the same window moves to a different title.
+  // Do not keep writing to an unresponsive or closing player.
+  if(Ribbon.Now>=change.until||!PlayerControl.Owns(media)||!View.Usable(media.hwnd)||
+     (mpc!=null&&mpc.pid==media.pid&&mpc.title!=media.title)||
+     (bridge.Exchange(media.pid,change.rate,out state,out applied)&&applied)||++change.attempts>=2)
+   Interlocked.CompareExchange(ref pending,null,change);
+ }
  void Follow(){
   int pathPid=0;string pathTitle=null,pathFile=null;
-  try{
-   while(running){
+  using(var bridge=new MpcBridge()){
+   double lastPlayer=0;
+   while(running||pending!=null){
+    SendPending(bridge);
+    if(!running){if(pending!=null)wake.WaitOne(50);continue;}
     try{
      bool ok=false;
      var front=View.GetForegroundWindow();int frontPid;
@@ -131,25 +154,24 @@ sealed class Playback {
        var w=p.MainWindowHandle;
        if(!View.Usable(w))continue;
        var title=p.MainWindowTitle;
-       // Keep the cross-process graph reference only for one short read.
-       // Holding it while the user closes the player can block MPC's exit.
-       var clocks=MpcClock.Find(p.Id);
-       MpcClock c=null;
-       foreach(var item in clocks){if(c==null)c=item;else item.Dispose();}
-       if(c==null)continue;
-       double t,d,r;bool on;bool good;
-       try{good=c.Read(out t,out d,out r,out on);}finally{c.Dispose();}
-       if(!good||d<=0)continue;
+       if(string.IsNullOrWhiteSpace(title)||title.StartsWith("MPC-BE x64 ",StringComparison.OrdinalIgnoreCase))continue;
+       Sample state;bool applied;
+       lastPlayer=Ribbon.Now;
+       if(!bridge.Exchange(p.Id,0,out state,out applied))continue;
        if(p.Id!=pathPid||title!=pathTitle){pathPid=p.Id;pathTitle=title;pathFile=VideoPath.Find(p.Id,title);}
-       mpc=new Sample{when=Ribbon.Now,hwnd=w,pid=p.Id,title=title,path=pathFile,time=t,duration=d,rate=r,playing=on};
+       state.hwnd=w;state.title=title;state.path=pathFile;
+       mpc=state;
        ok=true;break;
       }
      }finally{foreach(var p in processes)p.Dispose();}
-     if(!ok)mpc=null;
+     if(!ok&&mpc!=null&&Ribbon.Now-mpc.when>.45)mpc=null;
     }catch{mpc=null;}
-    Thread.Sleep(mpc==null?550:90);
+    if(Ribbon.Now-lastPlayer>5)bridge.Dispose();
+    // The overlay extrapolates positions. Limit cross-process graph traffic.
+    var recent=mpc;
+    wake.WaitOne(pending!=null?160:recent==null?380:recent.playing?155:240);
    }
-  }finally{}
+  }
  }
 }
 static class View {
@@ -202,6 +224,21 @@ static class View {
   return GetWindowRect(w,out r)
    && Math.Abs(r.x1-screen.Left)<=2 && Math.Abs(r.y1-screen.Top)<=2
    && Math.Abs(r.x2-screen.Right)<=2 && Math.Abs(r.y2-screen.Bottom)<=2;
+ }
+ [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr hwnd,int attribute,out int value,int size);
+ // Losing focus is independent of minimization or switching virtual desktops.
+ public static Rectangle VisibleVideo(Sample s,IntPtr previous,out IntPtr player,out bool fullscreen){
+  player=IntPtr.Zero;fullscreen=false;
+  if(s==null)return Rectangle.Empty;
+  Rectangle rect=Rectangle.Empty;
+  if(previous!=IntPtr.Zero&&previous!=s.hwnd)
+   rect=ForWindow(s,previous,out player,out fullscreen);
+  if(rect.IsEmpty)rect=ForWindow(s,s.hwnd,out player,out fullscreen);
+  int cloaked;
+  if(rect.IsEmpty||(DwmGetWindowAttribute(player,14,out cloaked,4)==0&&cloaked!=0)){
+   player=IntPtr.Zero;fullscreen=false;return Rectangle.Empty;
+  }
+  return rect;
  }
  public static Rectangle Active(Sample s,out IntPtr player,out bool fullscreen){
   return ForWindow(s,GetForegroundWindow(),out player,out fullscreen);

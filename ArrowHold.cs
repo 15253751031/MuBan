@@ -21,77 +21,115 @@ sealed class ArrowHold : IDisposable {
  readonly Playback playback;
  readonly Func<double> selectedRate;
  readonly HookProc callback;
- readonly IntPtr hook;
- bool down,speedOn,speedTried,restore;
- double started;
- Sample owner;
- IntPtr target;
- double oldRate;
-
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ [DllImport("user32.dll")] static extern bool PostThreadMessage(uint id,uint msg,IntPtr w,IntPtr l);
+ readonly System.Threading.Thread thread;
+ volatile uint threadId;
+ volatile bool closed;
+ volatile Sample snapshot;
+ readonly object gate=new object();
+ IntPtr hook;
+ bool down,held;
+ Sample target,queuedSeek,owner;
+ double started,oldRate,nextTry,lastEligible,lastRelease;
+ Sample previous;
  public ArrowHold(Playback source):this(source,()=>2.0){}
  public ArrowHold(Playback source,Func<double> rate){
-  playback=source;selectedRate=rate??(()=>2.0);callback=OnKeyboard;hook=SetWindowsHookEx(WH_KEYBOARD_LL,callback,GetModuleHandle(null),0);
+  playback=source;selectedRate=rate??(()=>2.0);callback=OnKeyboard;
+  // Low-level hooks are silently removed if their message pump blocks on
+  // UI work such as parsing a large XML or drawing the first frame.
+  thread=new System.Threading.Thread(Pump){IsBackground=true,Name="MuBan right arrow"};
+  thread.SetApartmentState(System.Threading.ApartmentState.STA);thread.Start();
  }
- bool Eligible(){
-  var media=playback.latest;if(media==null)return false;
-  IntPtr front=View.GetForegroundWindow();if(front==IntPtr.Zero)return false;
+ void Pump(){
+  try{
+   using(var window=new Control()){
+    var handle=window.Handle;
+    threadId=GetCurrentThreadId();
+    hook=SetWindowsHookEx(WH_KEYBOARD_LL,callback,GetModuleHandle(null),0);
+    if(!closed&&hook!=IntPtr.Zero)Application.Run();
+   }
+  }finally{if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);threadId=0;}
+ }
+ static bool Same(Sample a,Sample b){
+  return a!=null&&b!=null&&a.pid==b.pid&&a.hwnd==b.hwnd&&a.kind==b.kind&&a.title==b.title;
+ }
+ static bool Eligible(Sample media){
+  if(media==null||Ribbon.Now-media.when>1.2)return false;
+  IntPtr front=View.GetForegroundWindow();
+  if(front==IntPtr.Zero)return false;
   int pid;View.GetWindowThreadProcessId(front,out pid);if(pid!=media.pid)return false;
   if(media.kind!=PlayerKind.Mpc)return media.hwnd==front&&media.canSpeed;
-  var name=new StringBuilder(64);GetClassName(front,name,name.Capacity);
-  return name.ToString().Equals("MPC-BE",StringComparison.OrdinalIgnoreCase);
+  if(front==media.hwnd)return true;
+  IntPtr player;bool full;
+  return !View.ForWindow(media,front,out player,out full).IsEmpty&&full;
  }
  static bool ModifierDown(){
   return (GetAsyncKeyState(VK_CONTROL)&0x8000)!=0||(GetAsyncKeyState(VK_SHIFT)&0x8000)!=0||(GetAsyncKeyState(VK_MENU)&0x8000)!=0;
  }
  IntPtr OnKeyboard(int code,IntPtr wParam,IntPtr lParam){
-  if(code<0)return CallNextHookEx(hook,code,wParam,lParam);
-  int message=wParam.ToInt32();
-  if(message!=WM_KEYDOWN&&message!=WM_KEYUP)return CallNextHookEx(hook,code,wParam,lParam);
-  int key=Marshal.ReadInt32(lParam);
-  if(key!=VK_RIGHT)return CallNextHookEx(hook,code,wParam,lParam);
-  if(message==WM_KEYDOWN){
-   if(!down){
-    if(ModifierDown()||!Eligible())return CallNextHookEx(hook,code,wParam,lParam);
-    down=true;started=Ribbon.Now;restore=false;
-    if(!speedOn)speedTried=false;
-    var media=playback.latest;target=media==null?IntPtr.Zero:media.hwnd;
-   }
-   return (IntPtr)1;
+  if(code==0&&!closed&&lParam!=IntPtr.Zero&&Marshal.ReadInt32(lParam)==VK_RIGHT){
+   try{
+    int message=wParam.ToInt32();
+    lock(gate){
+     if(message==WM_KEYDOWN){
+      if(down)return (IntPtr)1;
+      var media=snapshot;
+      if(!ModifierDown()&&Eligible(media)){
+       down=true;held=false;started=lastEligible=Ribbon.Now;nextTry=0;target=media;
+       return (IntPtr)1;
+      }
+     }else if((message==WM_KEYUP||message==0x105)&&down){
+      down=false;
+      if(!held&&Ribbon.Now-started<HoldDelay&&Same(target,snapshot)&&Eligible(snapshot))queuedSeek=target;
+      return (IntPtr)1;
+     }
+    }
+   }catch{}
   }
-  if(!down)return CallNextHookEx(hook,code,wParam,lParam);
-  down=false;
-  if(speedOn)restore=true;
-  else if(Eligible()&&target!=IntPtr.Zero&&IsWindow(target)){
-   var media=playback.latest;
-   if(media!=null&&media.hwnd==target)queuedSeek=media;
-  }
-  return (IntPtr)1;
+  return CallNextHookEx(hook,code,wParam,lParam);
  }
- Sample queuedSeek;
+ bool Change(Sample s,double rate){
+  try{return s.kind==PlayerKind.Mpc?playback.SetPlayerRate(s,rate):PlayerControl.Rate(s,rate);}
+  catch{return false;}
+ }
+ void Restore(){
+  if(owner==null)return;
+  previous=owner;lastRelease=Ribbon.Now;
+  Change(owner,oldRate);owner=null;
+ }
  public void Tick(){
-  if(queuedSeek!=null){
-   var next=queuedSeek;queuedSeek=null;
-   if(View.GetForegroundWindow()==next.hwnd)PlayerControl.Forward(next);
-  }
-  if(!down&&restore){
-   restore=false;if(speedOn){PlayerControl.Rate(owner,oldRate);speedOn=false;}
-  }
-  if(down&&speedOn&&(!Eligible()||View.GetForegroundWindow()!=target)){
-   PlayerControl.Rate(owner,oldRate);speedOn=false;down=false;speedTried=true;
-  }
-  if(down&&!speedOn&&!speedTried&&Ribbon.Now-started>=HoldDelay){
-   speedTried=true;var media=playback.latest;
-   if(media!=null&&Eligible()&&media.playing&&media.hwnd==target){
-    oldRate=media.rate>0?media.rate:1.0;owner=media;
-    double targetRate=selectedRate();if(double.IsNaN(targetRate)||targetRate<.125||targetRate>4.0)targetRate=DefaultRate;
-    if(PlayerControl.Rate(owner,targetRate))speedOn=true;
+  if(closed)return;
+  var media=playback.latest;snapshot=media;double now=Ribbon.Now;
+  Sample seek,press;bool accelerate;
+  lock(gate){
+   seek=queuedSeek;queuedSeek=null;
+   // This hook consumes Right. Windows may never set its async state.
+   // Only a real key-up, modifier or focus/session change ends a press.
+   if(down&&ModifierDown())down=false;
+   if(down){
+    if(Same(media,target)&&Eligible(media))lastEligible=now;
+    else if(media!=null||now-lastEligible>.5)down=false;
    }
+   press=down?target:null;
+   accelerate=down&&now-started>=HoldDelay;
+   if(accelerate)held=true;
   }
+  if(owner!=null&&(!accelerate||!Same(owner,press)))Restore();
+  if(seek!=null&&Same(seek,media)&&Eligible(media))PlayerControl.Forward(media);
+  if(!accelerate||!Same(press,media)||!media.playing||now<nextTry)return;
+  double rate=selectedRate();if(!(rate>=.125&&rate<=4))rate=DefaultRate;
+  if(owner!=null&&(media.kind==PlayerKind.Mpc||Math.Abs(media.rate-rate)<.03))return;
+  if(owner==null&&!(Same(previous,media)&&now-lastRelease<.45))
+   oldRate=media.rate>0?media.rate:1;
+  nextTry=now+.4;
+  if(Math.Abs(media.rate-rate)<.03&&owner==null)return;
+  if(Change(media,rate))owner=media;
  }
  public void Dispose(){
-  if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);
-  if(speedOn)PlayerControl.Rate(owner,oldRate);
-  speedOn=false;restore=false;down=false;
+  if(closed)return;closed=true;
+  if(threadId!=0)PostThreadMessage(threadId,0x12,IntPtr.Zero,IntPtr.Zero);
+  Restore();thread.Join(350);
  }
 }
 sealed class ArrowSpeedDialog:StudyBase {

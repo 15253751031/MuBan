@@ -175,7 +175,7 @@ static class Frame {
    return image;
   }catch{if(image!=null)image.Dispose();return null;}
  }
- public static async Task<Caption> ReadScreen(Bitmap capture,Rectangle region){
+ public static async Task<Caption> ReadScreen(Bitmap capture,Rectangle region,Point? focus=null){
   var c=new Caption();c.Width=region.Width;c.Screen=true;
   var en=OcrEngine.TryCreateFromLanguage(new Language("en-US"));
   if(en==null)throw new InvalidOperationException("请安装 Windows 英语 OCR 语言包，或直接输入台词。");
@@ -193,7 +193,13 @@ static class Frame {
    int w=work.Width,h=work.Height;
    var raw=Pixels(work,new Rectangle(0,0,w,h));
    c.English=await Region(en,raw,w,h,false,c,0);
-   if(c.Words.Count==0)c.English=await Region(en,WithoutBackdrop(Letters(raw,w,h),w,h),w,h,false,c,0);
+   // A nonempty result can still be missing the first or last word.
+   // Retry on a high-contrast mask only if a word at the click is missing.
+   if(c.Words.Count==0||focus.HasValue&&!HasWord(c,region,w,h,focus.Value)){
+    var alt=new Caption{Width=region.Width,Screen=true};
+    alt.English=await Region(en,WithoutBackdrop(Letters(raw,w,h),w,h),w,h,false,alt,0);
+    if(c.Words.Count==0||HasWord(alt,region,w,h,focus.Value))c=alt;
+   }
    float sx=(float)region.Width/work.Width,sy=(float)region.Height/work.Height;
    foreach(var word in c.Words){
     var b=word.Bounds;word.Bounds=new RectangleF(region.X+b.X*sx,region.Y+b.Y*sy,b.Width*sx,b.Height*sy);
@@ -203,6 +209,10 @@ static class Frame {
    }
    return c;
   }finally{if(resized)work.Dispose();}
+ }
+ static bool HasWord(Caption c,Rectangle region,int w,int h,Point point){
+  var local=new PointF((point.X-region.X)*w/(float)region.Width,(point.Y-region.Y)*h/(float)region.Height);
+  return c.Words.Any(word=>RectangleF.Inflate(word.Bounds,4,6).Contains(local));
  }
  public static Bitmap FromFile(string file,double seconds){
   var exe=Ffmpeg();

@@ -37,12 +37,15 @@ static class PlayerControl {
   if(!Owns(s)||rate<=0||rate>32||double.IsNaN(rate))return false;
   if(s.kind==PlayerKind.Pot)return PotPort.Send(s.hwnd,0x5016,(int)Math.Round(rate*1000));
   if(s.kind==PlayerKind.Windows)return Request(s,x=>x.TryChangePlaybackRateAsync(rate));
-  return Playback.SetPlayerRate(s.pid,rate);
+  return false; // MPC requests are queued on the playback thread.
  }
  public static bool Forward(Sample s){
   if(!Owns(s))return false;
   if(s.kind==PlayerKind.Mpc)return PostMessage(s.hwnd,0x111,(IntPtr)902,IntPtr.Zero);
-  double to=Math.Max(0,Math.Min(s.duration,s.Position+5));
+  return Seek(s,Math.Min(s.duration,s.Position+5));
+ }
+ public static bool Seek(Sample s,double to){
+  if(!Owns(s)||s.kind==PlayerKind.Mpc||!(to>=0&&to<=s.duration))return false;
   if(s.kind==PlayerKind.Pot)return PotPort.Send(s.hwnd,0x5005,(int)(to*1000));
   return Request(s,x=>x.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(to).Ticks));
  }

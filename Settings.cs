@@ -13,8 +13,8 @@ using System.Text;
 [assembly: System.Reflection.AssemblyTitle("幕伴 MuBan")]
 [assembly: System.Reflection.AssemblyProduct("MuBan")]
 [assembly: System.Reflection.AssemblyDescription("本地视频弹幕与英语取词助手")]
-[assembly: System.Reflection.AssemblyVersion("3.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.4.0.0")]
 static class Theme {
  public static Color BG=Color.FromArgb(15,21,32),Paper=Color.FromArgb(26,36,52),Main=Color.FromArgb(237,243,250),Sub=Color.FromArgb(167,186,208),Mint=Color.FromArgb(93,227,194);
  public static Font F(float px,bool bold){return new Font("Microsoft YaHei UI",px,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
@@ -77,7 +77,11 @@ class Settings:Form {
  [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
- const int StudyKey=19712,CloseStudyKey=19713;
+ const int StudyKey=19712,CloseStudyKey=19713,EpisodeKey=19714;
+ bool episodeBound;
+ EpisodePicker episodes;
+ Chip episodeButton;
+ bool Choosing{get{return episodes!=null&&episodes.Visible;}}
  bool closeBound,closeWanted;
  bool registered,activeAttempt;
  Chip studyButton,quickButton,arrowSpeedButton,autoButton,bindButton,pickButton;
@@ -101,7 +105,7 @@ class Settings:Form {
  Playback clock;ArrowHold arrows;LayerWindow overlay;Ribbon layer,sample;
  List<Item> demo=new List<Item>();readonly CommentTrack track=new CommentTrack(new VideoLinks());
  Label linked;string notice;double noticeUntil;
- Sample current; Rectangle placement;bool enabled{get{return opt.show;}set{opt.show=value;}}
+ Sample current; Rectangle placement; IntPtr videoWindow,mainVideo;bool enabled{get{return opt.show;}set{opt.show=value;}}
  bool rebuild=true,dirty=false,failed=false;
  double mark=0,lastLabel=-1,demoTime=0;
  float unit;int X(int n){return (int)Math.Round(unit*n);}
@@ -129,19 +133,22 @@ class Settings:Form {
   arrowSpeedButton.Text="长按快进  "+(opt.speed/100.0).ToString("0.##",CultureInfo.InvariantCulture)+"×";
  }
  public Settings(float testScale=0){
-  Text="幕伴 MuBan 3.3";Name="MuBan";BackColor=Theme.BG;ForeColor=Theme.Main;AutoScaleMode=AutoScaleMode.None;
+  Text="幕伴 MuBan 3.4";Name="MuBan";BackColor=Theme.BG;ForeColor=Theme.Main;AutoScaleMode=AutoScaleMode.None;
   var work=Screen.FromPoint(Cursor.Position).WorkingArea;
   unit=(float)Math.Min(1.35,Math.Min((work.Height-62)/562.0,(work.Width-28)/760.0));
   if(testScale>0)unit=testScale;
-  ClientSize=new Size(X(760),X(562));FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.Manual;
+  FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;StartPosition=FormStartPosition.Manual;
+  ClientSize=new Size(X(760),X(562));
   Location=new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);if(testScale<=0)opt.Load();
   var logo=new PictureBox{Bounds=R(18,13,34,34),SizeMode=PictureBoxSizeMode.Zoom,Image=Icon.ToBitmap()};Controls.Add(logo);
-  L(this,61,8,139,42,"幕伴 MuBan",21,Theme.Main,true);
-  L(this,202,12,44,37,"v3.3",12,Theme.Sub,true);
-  L(this,256,12,213,37,"本地视频弹幕与英语取词",12,Theme.Sub);
-  hz=L(this,473,11,141,38,"桌面合成",12,Theme.Mint,true);hz.TextAlign=ContentAlignment.MiddleRight;
-  B(this,631,13,111,33,"使用帮助",ShowHelpPanel);
+  L(this,61,8,148,42,"幕伴 MuBan",21,Theme.Main,true);
+  L(this,211,12,42,37,"v3.4",12,Theme.Sub,true);
+  L(this,260,12,117,37,"弹幕与英语取词",12,Theme.Sub);
+  hz=L(this,384,11,124,38,"桌面合成",12,Theme.Mint,true);hz.TextAlign=ContentAlignment.MiddleRight;
+  episodeButton=B(this,522,13,126,33,"选集  Alt + E",()=>ToggleEpisodes(true));
+  Hint(episodeButton,"全屏时将鼠标停在屏幕右侧边缘，或在播放窗口按 Alt + E。");
+  B(this,658,13,84,33,"使用帮助",ShowHelpPanel);
   var card=Card(18,60,724,70,Theme.Paper);
   status=L(card,17,6,557,29,"等待播放器",16,Theme.Main,true);
   details=L(card,17,35,571,25,"请用 MPC-BE、PotPlayer 或 Windows 媒体播放器打开本地视频",13,Theme.Sub);
@@ -196,32 +203,112 @@ class Settings:Form {
   DragDrop+=(sender,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(files!=null)PairFiles(files);};
   string[] msgs={"滚动效果预览","同步播放进度","调整文字大小","试试彩色弹幕","支持快捷取词","随播放倍速变化","拖动滑块试试","透明度可调"};
   for(int i=0;i<240;i++)demo.Add(new Item(i*1.13,i%3==0?0xffdf80:(i%3==1?0x8ef4de:0xffffff),msgs[i%msgs.Length],false));
+  EnableSizing(work,testScale<=0);
   RefreshValues();timer.Interval=38;timer.Tick+=(s,e)=>Tick();
+ }
+ // Fit from the original coordinates, never from the previous resize,
+ // so repeated drags and maximize/restore cannot accumulate rounding error.
+ sealed class Slot {
+  public Control control;public Rectangle bounds;public float font;public bool bold;
+ }
+ readonly List<Slot> slots=new List<Slot>();
+ readonly string windowFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MPCBE-Danmaku","window-size.txt");
+ Size initial,normal;
+ bool sizing,rememberWindow,layoutPreview;
+ double previewDue;
+ void Collect(Control parent){
+  foreach(Control c in parent.Controls){
+   slots.Add(new Slot{control=c,bounds=c.Bounds,font=c is Panel||c is PictureBox?0:c.Font.Size,bold=c.Font.Bold});
+   Collect(c);
+  }
+ }
+ void EnableSizing(Rectangle work,bool remember){
+  rememberWindow=remember;
+  initial=normal=ClientSize;Collect(this);
+  MinimumSize=SizeFromClientSize(new Size(Math.Min(660,initial.Width),Math.Min(490,initial.Height)));
+  ClientSizeChanged+=(sender,args)=>FitPanel();
+  if(!remember)return;
+  try{
+   if(File.Exists(windowFile)){
+    var values=File.ReadAllText(windowFile).Split(',');
+    int w,h;
+    if(values.Length==2&&int.TryParse(values[0],out w)&&int.TryParse(values[1],out h)&&w>=500&&h>=360)
+     ClientSize=new Size(Math.Min(w,work.Width-24),Math.Min(h,work.Height-64));
+   }
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  Location=new Point(work.Left+(work.Width-Width)/2,work.Top+(work.Height-Height)/2);
+  ResizeEnd+=(sender,args)=>SaveWindow();
+ }
+ void SaveWindow(){
+  if(!rememberWindow||normal.IsEmpty)return;
+  try{
+   Directory.CreateDirectory(Path.GetDirectoryName(windowFile));
+   File.WriteAllText(windowFile,normal.Width+","+normal.Height);
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void FitPanel(){
+  if(sizing||IsDisposed||Disposing||WindowState==FormWindowState.Minimized||ClientSize.Width<300||ClientSize.Height<260)return;
+  sizing=true;SuspendLayout();
+  try{
+   if(WindowState==FormWindowState.Normal)normal=ClientSize;
+   double sx=(double)ClientSize.Width/initial.Width,sy=(double)ClientSize.Height/initial.Height;
+   double zoom=Math.Min(2.0/unit,Math.Min(sx,sy));
+   foreach(var slot in slots){
+    var r=slot.bounds;var c=slot.control;
+    c.Bounds=Rectangle.FromLTRB((int)Math.Round(r.Left*sx),(int)Math.Round(r.Top*sy),
+      (int)Math.Round(r.Right*sx),(int)Math.Round(r.Bottom*sy));
+    if(slot.font==0)continue;
+    int px=Math.Max(10,(int)Math.Round(slot.font*zoom));
+    if(Math.Abs(px-c.Font.Size)>.1){
+     var old=c.Font;c.Font=Theme.F(px,slot.bold);old.Dispose();
+    }
+   }
+   layoutPreview=true;previewDue=Ribbon.Now+.09;
+  }finally{ResumeLayout(false);sizing=false;}
  }
  void ShowHelpPanel(){
   using(var help=new HelpPanel(Bounds))help.ShowDialog(this);
  }
+ void ToggleEpisodes(bool main){
+  if(episodes==null||failed)return;
+  if(Choosing){episodes.Close();return;}
+  var media=LatestMedia();
+  if(media==null){NotifyLink("请先打开本地视频，再使用选集。");return;}
+  if(study!=null&&study.Visible||quick!=null&&quick.Active){NotifyLink("请先关闭取词面板，再打开选集。");return;}
+  IntPtr w;bool full;
+  var bounds=View.Active(media,out w,out full);
+  if(!main&&bounds.IsEmpty)return;
+  if(main)bounds=Screen.FromRectangle(Bounds).WorkingArea;
+  else if(full)bounds=Screen.FromHandle(w).Bounds;
+  episodes.Open(media,bounds,main,false);
+ }
  void Hotkey(bool active){
   // When Space returns focus to the player, Esc still dismisses the open panel.
   // Release Esc whenever another application, menu or dialog takes over.
-  bool want=active&&((quick!=null&&quick.Active)||(study!=null&&study.Visible&&study.Enabled));
+  bool want=(active&&((quick!=null&&quick.Active)||(study!=null&&study.Visible&&study.Enabled)))||
+    (Choosing&&(active||ContainsFocus));
   if(closeWanted!=want){
    closeWanted=want;
    if(closeBound){UnregisterHotKey(Handle,CloseStudyKey);closeBound=false;}
    if(want)closeBound=RegisterHotKey(Handle,CloseStudyKey,0x4000,(uint)Keys.Escape);
   }
+  if(!active&&episodeBound){UnregisterHotKey(Handle,EpisodeKey);episodeBound=false;}
   if(active==activeAttempt)return;
   activeAttempt=active;
   if(registered){UnregisterHotKey(Handle,StudyKey);registered=false;}
   if(!active)studyButton.Text="取词  Alt + Q";
   if(active){
+   episodeBound=RegisterHotKey(Handle,EpisodeKey,0x4001,(uint)Keys.E);
+   episodeButton.Text=episodeBound?"选集  Alt + E":"选集 · 热键占用";
    registered=RegisterHotKey(Handle,StudyKey,0x4001,(uint)Keys.Q);
    studyButton.Text=registered?"取词  Alt + Q":"取词 · 热键占用";
   }
  }
  protected override void WndProc(ref Message m){
-  if(m.Msg==0x0312&&m.WParam.ToInt32()==StudyKey){StartStudy(true);return;}
+  if(m.Msg==0x0312&&m.WParam.ToInt32()==EpisodeKey){ToggleEpisodes(false);return;}
+  if(m.Msg==0x0312&&m.WParam.ToInt32()==StudyKey){if(Choosing)episodes.Close();StartStudy(true);return;}
   if(m.Msg==0x0312&&m.WParam.ToInt32()==CloseStudyKey){
+   if(Choosing){episodes.Close();return;}
    IntPtr owner;bool fs;
    if(quick!=null&&quick.Active){quick.Dismiss();return;}
    if(study!=null&&study.Enabled&&(study.ContainsFocus||!View.Active(current,out owner,out fs).IsEmpty))study.Close();
@@ -358,7 +445,7 @@ class Settings:Form {
   base.OnShown(e);
   try{
    sample=new Ribbon(preview.Handle);preview.Invalidate();overlay=new LayerWindow();layer=new Ribbon(overlay.Handle);
-   clock=new Playback();arrows=new ArrowHold(clock,()=>opt.speed/100.0);
+   clock=new Playback();episodes=new EpisodePicker(clock,LatestMedia,NotifyLink);arrows=new ArrowHold(clock,()=>opt.speed/100.0);
    quick=new QuickLookup(LatestMedia,s=>{IntPtr owner;bool full;return View.Active(s,out owner,out full);},
     PlayerControl.SetPlaying,()=>StartStudy(true));
    try{
@@ -371,6 +458,7 @@ class Settings:Form {
   }catch(Exception err){Problem(err);}
  }
  void DemoLayout(){
+  layoutPreview=false;
   var option=new Options();option.Apply(opt.Values());option.area=28;option.delay=0;
   option.density=Math.Max(45,opt.density);
   int height=Math.Max(320,preview.ClientSize.Width*3/4);
@@ -378,7 +466,7 @@ class Settings:Form {
   sample.Layout(demo,option,preview.ClientSize.Width,height);
  }
  void Problem(Exception err){
-  failed=true;Availability(null);timer.Stop();Hotkey(false);if(overlay!=null)overlay.Hide();if(clock!=null)clock.Stop();
+  failed=true;if(episodes!=null)episodes.Close();Availability(null);timer.Stop();Hotkey(false);if(overlay!=null)overlay.Hide();if(clock!=null)clock.Stop();
   status.Text="暂时无法启动弹幕合成";details.Text=err.Message;hz.Text="请重新打开助手";power.Enabled=false;
  }
  void Off(){if(overlay!=null&&overlay.Visible){overlay.Hide();layer.Clear();rebuild=true;}}
@@ -389,6 +477,7 @@ class Settings:Form {
    if(arrows!=null)arrows.Tick();
    if(current!=null&&now-current.when>1.2)current=null;
    if(dirty&&now-mark>.105){dirty=false;rebuild=true;DemoLayout();if(!opt.Save())NotifyLink("设置未能保存，请检查本地目录权限。");}
+   if(layoutPreview&&now>=previewDue)DemoLayout();
    if(WindowState!=FormWindowState.Minimized){
     if(enabled)sample.Sync(12+(now-demoTime)%225.0,1);
     else if(sample.Visible!=0){sample.Clear();DemoLayout();}
@@ -397,8 +486,11 @@ class Settings:Form {
    var list=current==null?null:track.Items;
    bool fullscreen;IntPtr player;
    var rect=View.Active(current,out player,out fullscreen);
+   try{
+    episodes.Tick(current,rect,fullscreen,ContainsFocus,Enabled&&(study==null||!study.Visible)&&(quick==null||!quick.Active),Cursor.Position);
+   }catch{episodes.Close();NotifyLink("选集不可用，请检查视频文件。");}
    if(quick!=null){
-    try{quick.Tick(current,rect,!quickFailed&&opt.quick&&(study==null||study.IsWatching&&study.Enabled),Cursor.Position);}
+    try{quick.Tick(current,rect,!Choosing&&!quickFailed&&opt.quick&&(study==null||study.IsWatching&&study.Enabled),Cursor.Position);}
     catch{quick.Dispose();quick=null;quickFailed=true;quickButton.Enabled=false;quickButton.Mark(false);quickButton.Text="点词不可用";}
    }
    Hotkey(!rect.IsEmpty&&(study==null||study.Enabled));
@@ -406,6 +498,12 @@ class Settings:Form {
       (session.Media==null||!session.Matches(current)||Math.Abs(current.time-session.At)>(current.kind==PlayerKind.Mpc?.45:.85))){
     session.Release();study.Watching();
    }
+   // Only comments follow an unfocused window. The OCR mouse surface,
+   // shortcuts and right-arrow handling stay scoped to the active player.
+   var main=current==null?IntPtr.Zero:current.hwnd;
+   if(main!=mainVideo){videoWindow=IntPtr.Zero;mainVideo=main;}
+   if(!rect.IsEmpty)videoWindow=player;
+   else if(enabled&&list!=null)rect=View.VisibleVideo(current,videoWindow,out player,out fullscreen);
    if(rect.IsEmpty||!enabled||list==null)Off();
    else{
     var zone=new Rectangle(rect.X,rect.Y,rect.Width,Math.Min(rect.Height,(int)Math.Ceiling(rect.Height*opt.area/100.0)));
@@ -434,13 +532,13 @@ class Settings:Form {
   }catch(Exception ex){Problem(ex);}
  }
  protected override void OnFormClosed(FormClosedEventArgs e){
-  tips.Dispose();timer.Stop();timer.Dispose();Hotkey(false);if(arrows!=null)arrows.Dispose();if(quick!=null)quick.Dispose();if(study!=null)study.Close();if(clock!=null)clock.Stop();
+  if(episodes!=null)episodes.Dispose();SaveWindow();tips.Dispose();timer.Stop();timer.Dispose();Hotkey(false);if(arrows!=null)arrows.Dispose();if(quick!=null)quick.Dispose();if(study!=null)study.Close();if(clock!=null)clock.Stop();
   if(dirty)opt.Save();if(layer!=null)layer.Dispose();if(overlay!=null)overlay.Dispose();if(sample!=null)sample.Dispose();
   base.OnFormClosed(e);
  }
 }
 sealed class HelpPanel:StudyBase {
- public HelpPanel(Rectangle parent):base("幕伴 MuBan · 使用帮助",parent,540,434){
+ public HelpPanel(Rectangle parent):base("幕伴 MuBan · 使用帮助",parent,540,515){
   L(22,14,495,36,"开始使用",21,true);
   L(22,59,495,26,"01   打开本地视频",15,true);
   L(22,88,495,46,"支持 MPC-BE、PotPlayer 和 Windows 11 媒体播放器。切到播放窗口后自动同步。全屏看不到弹幕时，请关闭独占全屏。",13);
@@ -448,20 +546,25 @@ sealed class HelpPanel:StudyBase {
   L(22,173,495,65,"例如把 电影.mp4 和 电影.danmaku.xml 放在同一目录。也可将视频和 XML、ASS 或 SSA 弹幕一起拖到主界面，确认配对。未识别视频路径时，先点「关联本地视频」。",13);
   L(22,249,495,26,"03   查询英文字幕",15,true);
   L(22,278,495,66,"点词使用 Windows 英语 OCR 和离线词典。按 Alt + Q 查看当前台词，再按一次刷新。仅主动请求 DeepSeek 时发送所选文字及勾选的上下文，可能产生费用。",13);
-  L(22,367,355,42,"本地设置保存在 %LOCALAPPDATA%\\MPCBE-Danmaku",12);
-  var done=B(394,370,122,39,"知道了",Close,true);CancelButton=AcceptButton=done;
+  L(22,351,495,26,"04   选集与续播",15,true);
+  L(22,378,495,60,"按 Alt + E 或将鼠标停在全屏右边缘，选择同目录视频。进度保存在本机。关闭「自动续播」可从头开始。Esc 收起面板。",13);
+  L(22,448,355,42,"本地设置保存在 %LOCALAPPDATA%\\MPCBE-Danmaku",12);
+  var done=B(394,451,122,39,"知道了",Close,true);CancelButton=AcceptButton=done;
  }
 }
 class Program {
- [STAThread] static void Main(){
+ [STAThread] static void Main(string[] args){
+  if(args.Length==1&&args[0]=="--mpc-clock"){
+   try{MpcBridge.Serve();}catch{}return;
+  }
   View.SetProcessDpiAwarenessContext((IntPtr)(-4));
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   bool created;
   using(var mutex=new Mutex(true,@"Local\MPCBE.Danmaku.Overlay.v1",out created)){
    if(!created){MessageBox.Show("幕伴或兼容旧版已在运行，请从任务栏打开它。","幕伴 MuBan");return;}
-   Application.Run(new Settings());
+   var app=new Settings();
+   if(args.Length==1&&args[0]=="--minimized")app.WindowState=FormWindowState.Minimized;
+   Application.Run(app);
   }
  }
 }
-
-

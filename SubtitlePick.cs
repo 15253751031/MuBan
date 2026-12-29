@@ -49,7 +49,13 @@ sealed class WordMap {
    var r=Boxes[i];
    float dx=Math.Max(0,Math.Max(r.Left-p.X,p.X-r.Right));
    float dy=Math.Max(0,Math.Max(r.Top-p.Y,p.Y-r.Bottom));
-   if(!dragging&&(dx>9||dy>9))continue;
+   // OCR boxes cover ink, not the outline or punctuation at line ends.
+   // Expand outward only; a large gap between words must remain unclickable.
+   if(!dragging){
+    float edge=Math.Min(26,Math.Max(9,r.Height*.48f));
+    bool outer=(i==0&&p.X<r.Left)||(i==Boxes.Count-1&&p.X>r.Right);
+    if(dx>(outer?edge:9)||dy>Math.Max(9,Math.Min(16,r.Height*.25f)))continue;
+   }
    double dist=dx*dx+dy*dy*4;
    if(dist<nearest){nearest=dist;index=i;}
   }
