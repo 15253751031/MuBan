@@ -28,7 +28,7 @@ sealed class ClickStrip : PassiveWindow {
  public Action Lost;
  bool down;
  public ClickStrip(){
-  Text="字幕点词";BackColor=Color.Black;Opacity=2.0/255;Cursor=Cursors.Hand;
+  Text=Ui.T("字幕点词","Click to look up");BackColor=Color.Black;Opacity=2.0/255;Cursor=Cursors.Hand;
  }
  public void Present(Rectangle r){
   if(Bounds!=r)Bounds=r;
@@ -97,7 +97,7 @@ sealed class WordCard : PassiveWindow {
  int hover;
  public string Gloss{get{return gloss;}}
  public WordCard(){
-  Text="英语取词 · 单词释义";BackColor=Theme.Paper;DoubleBuffered=true;
+  Text=Ui.T("英语取词 · 单词释义","MuBan · Definition");BackColor=Theme.Paper;DoubleBuffered=true;
   SetStyle(ControlStyles.ResizeRedraw,true);
  }
  public void Present(Rectangle area,Point anchor,string token){
@@ -109,9 +109,9 @@ sealed class WordCard : PassiveWindow {
   int w=X(pending?186:358),h=X(44);
   if(!pending){
    string s=Lexicon.Explain(token);
-   var match=System.Text.RegularExpressions.Regex.Match(s,@"^(原形\s+)?([a-zA-Z'-]+)\s+(?:/([^/\r\n]+)/\s+)?");
+   var match=System.Text.RegularExpressions.Regex.Match(s,@"^((?:原形|Base form)\s+)?([a-zA-Z'-]+)\s+(?:/([^/\r\n]+)/\s+)?");
    if(match.Success&&(match.Groups[1].Success||string.Equals(match.Groups[2].Value,Lexicon.Normalize(token),StringComparison.OrdinalIgnoreCase))){
-    if(match.Groups[1].Success)sound="原形 "+match.Groups[2].Value+"   ";
+    if(match.Groups[1].Success)sound=Ui.T("原形 ","Base form ")+match.Groups[2].Value+"   ";
     if(match.Groups[3].Success)sound+="/"+match.Groups[3].Value+"/";
     s=s.Substring(match.Length);
    }
@@ -147,7 +147,7 @@ sealed class WordCard : PassiveWindow {
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Theme.Paper);
   if(pending){
-   Draw(g,"正在识别英文…",new Rectangle(X(16),0,Width-X(52),Height),14,Theme.Mint,true,false,false);
+   Draw(g,Ui.T("正在识别英文…","Reading subtitles…"),new Rectangle(X(16),0,Width-X(52),Height),14,Theme.Mint,true,false,false);
   }else{
    int tw;
    using(var f=Theme.F(X(21),true))tw=Math.Min(Width-X(62),TextRenderer.MeasureText(word,f,Size.Empty,TextFormatFlags.NoPadding).Width+X(3));
@@ -156,8 +156,8 @@ sealed class WordCard : PassiveWindow {
    Draw(g,gloss,new Rectangle(X(16),X(45),Width-X(32),Height-X(100)),15,Theme.Main,false,false,true);
    using(var p=new Pen(Color.FromArgb(55,70,88)))g.DrawLine(p,X(16),Height-X(52),Width-X(16),Height-X(52));
    using(var b=new SolidBrush(hover==2?Color.FromArgb(151,245,218):Theme.Mint))Theme.PaintRound(g,b,more,X(7));
-   Draw(g,"短语与详解  ›",more,13,Color.FromArgb(13,42,42),true,true,false);
-   Draw(g,"继续看   空格",play,13,hover==3?Theme.Mint:Theme.Main,false,true,false);
+   Draw(g,Ui.T("短语与详解  ›","Explain more  ›"),more,13,Color.FromArgb(13,42,42),true,true,false);
+   Draw(g,Ui.T("继续看   空格","Play   Space"),play,13,hover==3?Theme.Mint:Theme.Main,false,true,false);
   }
   Draw(g,"×",close,21,hover==1?Theme.Mint:Theme.Sub,false,true,false);
  }

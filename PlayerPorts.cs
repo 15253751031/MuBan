@@ -270,7 +270,7 @@ sealed class WindowsPort {
     var data=task.Result;
     if(data==null||data.PlaybackType==Windows.Media.MediaPlaybackType.Music){title=null;return null;}
     var name=(data.Title??"").Trim();
-    if(name.Length==0)name="Windows 视频";
+    if(name.Length==0)name=Ui.T("Windows 视频","Windows video");
     if(name!=title||Math.Abs(length-seconds)>.05){
      title=name;length=seconds;file=MediaFiles.Resolve(process.Id,title,true);
     }

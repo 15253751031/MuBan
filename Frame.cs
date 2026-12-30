@@ -178,7 +178,7 @@ static class Frame {
  public static async Task<Caption> ReadScreen(Bitmap capture,Rectangle region,Point? focus=null){
   var c=new Caption();c.Width=region.Width;c.Screen=true;
   var en=OcrEngine.TryCreateFromLanguage(new Language("en-US"));
-  if(en==null)throw new InvalidOperationException("请安装 Windows 英语 OCR 语言包，或直接输入台词。");
+  if(en==null)throw new InvalidOperationException(Ui.T("请安装 Windows 英语 OCR 语言包，或直接输入台词。","Install Windows English OCR or type the line below."));
   Bitmap work=capture;bool resized=false;
   try{
    double scale=Math.Min(1.0,2400.0/Math.Max(1,Math.Max(capture.Width,capture.Height)));
@@ -285,7 +285,7 @@ static class Frame {
  public static async Task<Caption> Read(Bitmap strip,int season=1){
   var c=new Caption();
   var en=OcrEngine.TryCreateFromLanguage(new Language("en-US"));
-  if(en==null)throw new InvalidOperationException("请安装 Windows 英语 OCR 语言包，或直接输入台词。");
+  if(en==null)throw new InvalidOperationException(Ui.T("请安装 Windows 英语 OCR 语言包，或直接输入台词。","Install Windows English OCR or type the line below."));
   int w=strip.Width;c.Width=w;
   bool reversed=season>=6&&season<=8;
   int pad=strip.Height-210;

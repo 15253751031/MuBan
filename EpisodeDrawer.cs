@@ -31,12 +31,12 @@ sealed class EpisodeDrawer:PassiveWindow {
   return Rectangle.Empty;
  }
  public EpisodeDrawer(EpisodeHistory history){
-  History=history;DoubleBuffered=true;BackColor=Theme.BG;Text="幕伴 · 选集";
+  History=history;DoubleBuffered=true;BackColor=Theme.BG;Text=Ui.T("幕伴 · 选集","MuBan · Episodes");
   SetStyle(ControlStyles.ResizeRedraw,true);
  }
  public void Populate(Rectangle area,string file,List<Episode> files,string info){
   entries=files??new List<Episode>();current=entries.FindIndex(e=>VideoLinks.Same(e.PathName,file));
-  folder=string.IsNullOrEmpty(file)?"本地视频":Path.GetFileName(Path.GetDirectoryName(file));
+  folder=string.IsNullOrEmpty(file)?Ui.T("本地视频","Local videos"):Path.GetFileName(Path.GetDirectoryName(file));
   message=info;hover=pressed=-1;
   scale=(float)Math.Min(1.45,Math.Min((area.Width-18)/374d,(area.Height-22)/380d));
   scale=Math.Max(.65f,Math.Min(scale,Math.Max(1.0f,Screen.FromRectangle(area).Bounds.Height/1000f)));
@@ -101,8 +101,8 @@ sealed class EpisodeDrawer:PassiveWindow {
  }
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Theme.BG);
-  LabelAt(g,"选集",R(19,11,65,37),Theme.Main,22,true);
-  LabelAt(g,entries.Count==0?"":entries.Count+" 个视频",R(85,14,200,34),Theme.Sub,13);
+  LabelAt(g,Ui.T("选集","Episodes"),R(19,11,125,37),Theme.Main,22,true);
+  LabelAt(g,entries.Count==0?"":entries.Count+Ui.T(" 个视频"," videos"),R(149,14,145,34),Theme.Sub,13);
   Cmd(g,CloseId,"×");
   LabelAt(g,folder,R(20,50,335,27),Theme.Sub,14);
   if(entries.Count==0){LabelAt(g,message,R(20,105,335,140),Theme.Main,15,false,false,true);return;}
@@ -122,23 +122,25 @@ sealed class EpisodeDrawer:PassiveWindow {
   int y=BottomRow;
   Cmd(g,Prev,"‹",first>0);Cmd(g,Next,"›",first+capacity<entries.Count);
   LabelAt(g,(first/capacity+1)+" / "+((entries.Count+capacity-1)/capacity),R(127,y,129,31),Theme.Sub,13,false,true);
-  Cmd(g,Locate,"定位当前集",current>=0);
+  Cmd(g,Locate,Ui.T("定位当前集","Find current"),current>=0);
   int focus=hover>=0?hover:current;
-  string note="选择视频";
+  string note=Ui.T("选择视频","Pick video");
   if(focus>=0){
    var item=entries[focus];var mark=History.Get(item.PathName);
    LabelAt(g,item.Name,R(20,y+45,334,57),Theme.Main,14,true,false,true);
-   note=focus==current?"正在播放":EpisodeHistory.Finished(mark)?"已看完 · 从头播放":
-    ResumeEnabled&&EpisodeHistory.Resume(mark)>0?"从 "+Time(mark.second)+" 继续":"从头播放";
+   note=focus==current?Ui.T("正在播放","Now playing"):EpisodeHistory.Finished(mark)?Ui.T("已看完 · 从头播放","Finished · Replay"):
+    ResumeEnabled&&EpisodeHistory.Resume(mark)>0?Ui.T("从 ","Resume at ")+Time(mark.second)+Ui.T(" 继续",""):Ui.T("从头播放","Play from start");
    if(focus==current&&mark!=null)note+="  "+Time(mark.second);
   }
-  LabelAt(g,History.Writable?note:"进度无法保存",R(20,y+111,194,32),Theme.Mint,13,true);
-  Cmd(g,ResumeId,ResumeEnabled?"自动续播  开":"自动续播  关",true,ResumeEnabled);
+  LabelAt(g,History.Writable?note:Ui.T("进度无法保存","Progress not saved"),R(20,y+111,194,32),Theme.Mint,13,true);
+  Cmd(g,ResumeId,ResumeEnabled?Ui.T("自动续播  开","Resume on"):Ui.T("自动续播  关","Resume off"),true,ResumeEnabled);
  }
 }
 
 sealed class EpisodePicker:IDisposable {
- readonly EpisodeHistory history=new EpisodeHistory();
+ readonly EpisodeHistory history;
+ public bool Opening{get{return loading||expected!=null;}}
+ public Action<string> FileOpened;
  readonly EpisodeDrawer panel;
  readonly Action<string> notify;
  readonly Func<Sample> latest;
@@ -152,8 +154,12 @@ sealed class EpisodePicker:IDisposable {
  Rectangle area;
  string expected;
  int seek;
- PlayerKind kind;
- public EpisodePicker(Playback source,Func<Sample> media,Action<string> status){
+ PlayerKind? kind;
+ bool direct;
+ int targetPid;
+ double accepted;
+ public EpisodePicker(Playback source,Func<Sample> media,Action<string> status,EpisodeHistory progress=null){
+  history=progress??new EpisodeHistory();
   clock=source;latest=media;notify=status;
   panel=new EpisodeDrawer(history);
   panel.Dismiss=Close;panel.Chosen=Choose;
@@ -165,52 +171,63 @@ sealed class EpisodePicker:IDisposable {
  public async void Open(Sample s,Rectangle bounds,bool manual,bool edge){
   if(disposed||loading||expected!=null)return;
   if(Visible){Close();return;}
-  if(s==null){notify("请先用播放器打开本地视频。");return;}
+  if(s==null){notify(Ui.T("请先用播放器打开本地视频。","Open a local video in your player first."));return;}
   if(bounds.Height<340||bounds.Width<410)bounds=Screen.FromHandle(s.hwnd).WorkingArea;
   int id=++request;area=bounds;origin=s;FromMain=manual;edgeOpen=edge;visited=false;
   try{
    bool valid=!string.IsNullOrEmpty(s.path)&&VideoPath.IsVideo(s.path);
-   panel.Populate(area,valid?s.path:null,null,valid?"正在读取同目录视频…":"还没识别视频路径。请到幕伴点「关联本地视频」，指定正在看的文件。");
+   panel.Populate(area,valid?s.path:null,null,valid?Ui.T("正在读取同目录视频…","Loading videos in this folder…"):Ui.T("还没识别视频路径。请到幕伴点「关联本地视频」，指定正在看的文件。","Video path unavailable. Use Link video in MuBan to select the current file."));
    panel.Show();panel.RaiseTop();
    if(!valid)return;
    var files=await Task.Run(()=>Episode.Scan(s.path));
    if(disposed||id!=request)return;
-   panel.Populate(area,s.path,files,"此目录没有可播放的视频。");
+   panel.Populate(area,s.path,files,Ui.T("此目录没有可播放的视频。","No playable videos in this folder."));
   }catch{
-   if(!disposed&&request==id){Close();notify("目录不可读，请检查文件位置和访问权限。");}
+   if(!disposed&&request==id){Close();notify(Ui.T("目录不可读，请检查文件位置和访问权限。","Cannot read folder. Check the path and access rights."));}
   }
  }
- async void Choose(Episode e,int second){
+ void Choose(Episode e,int second){
   if(disposed||loading||origin==null)return;
   var s=latest();
   if(s==null||s.Key!=origin.Key||s.pid!=origin.pid){Close();return;}
+  Launch(s,e.PathName,second,false);
+ }
+ public async void Launch(Sample s,string file,int second,bool picked){
+  if(disposed||Opening)return;
   Close();loading=true;history.Save();
   try{
-   bool ok=await Task.Run(()=>EpisodePlayer.Open(s,e.PathName,second));
+   bool ok=await Task.Run(()=>s==null?VideoLaunch.OpenDefault(file,second):EpisodePlayer.Open(s,file,second,picked));
    if(disposed)return;
-   if(!ok){notify("播放器未接受选集，请检查视频和播放器权限。");return;}
-   expected=e.PathName;kind=s.kind;deadline=Ribbon.Now+12;seek=second;
-   notify("正在打开  ·  "+e.Name);
-  }catch{if(!disposed)notify("未能切集，请确认文件仍在原目录。");}
+   if(!ok){notify(Ui.T("未能打开视频，请检查文件和播放器。","Cannot open video. Check file and player."));return;}
+   targetPid=s==null?0:s.pid;accepted=Ribbon.Now;
+   direct=picked;expected=file;kind=s==null?(PlayerKind?)null:s.kind;deadline=Ribbon.Now+12;seek=second;
+   if(picked&&FileOpened!=null)FileOpened(file);
+   notify(Ui.T("正在打开  ·  ","Opening  ·  ")+Path.GetFileNameWithoutExtension(file));
+  }catch{if(!disposed)notify(Ui.T("打开失败，请检查默认播放器和文件位置。","Check the file and default player."));}
   finally{loading=false;}
  }
  void Confirm(Sample s,double now){
   if(expected==null)return;
-  if(now>deadline){expected=null;notify("未确认切集，请检查播放器或关联本地视频。");return;}
-  if(s==null||s.kind!=kind)return;
+  if(now>deadline){expected=null;notify(Ui.T("未确认视频，请检查播放器或关联本地视频。","Video not detected. Try Link video."));return;}
+  if(s==null||kind.HasValue&&s.kind!=kind.Value)return;
   string name=s.title??"";
-  if(kind==PlayerKind.Mpc)name=name.Split(new[]{" - MPC-BE"},StringSplitOptions.None)[0];
+  if(s.kind==PlayerKind.Mpc)name=name.Split(new[]{" - MPC-BE"},StringSplitOptions.None)[0];
   bool same=VideoLinks.Same(expected,s.path);
-  if(!same&&string.IsNullOrEmpty(s.path)&&(string.Equals(Path.GetFileName(expected),name,StringComparison.OrdinalIgnoreCase)||
-     string.Equals(Path.GetFileNameWithoutExtension(expected),name,StringComparison.OrdinalIgnoreCase))){
+  bool matchesName=string.Equals(Path.GetFileName(expected),name,StringComparison.OrdinalIgnoreCase)||
+    string.Equals(Path.GetFileNameWithoutExtension(expected),name,StringComparison.OrdinalIgnoreCase);
+  // MPC may keep the original command-line path after a directory change
+  // when both episodes have the same basename. Wait for the new timeline.
+  bool staleMpc=direct&&s.kind==PlayerKind.Mpc&&s.pid==targetPid&&s.when>accepted+.7&&
+    Math.Abs(s.time-seek)<4&&string.Equals(Path.GetFileName(s.path),Path.GetFileName(expected),StringComparison.OrdinalIgnoreCase);
+  if(!same&&matchesName&&(string.IsNullOrEmpty(s.path)||staleMpc)){
    clock.Bind(s,expected);return;
   }
   if(!same)return;
   expected=null;cooldown=now+.75;
-  if(kind!=PlayerKind.Mpc&&seek<s.duration-2&&Math.Abs(s.Position-seek)>3){
-   if(!PlayerControl.Seek(s,seek)){notify("已切集，播放器不支持恢复进度。");return;}
+  if(s.kind!=PlayerKind.Mpc&&(!direct||seek>0)&&seek<s.duration-2&&Math.Abs(s.Position-seek)>3){
+   if(!PlayerControl.Seek(s,seek)){notify(Ui.T("已切集，播放器不支持恢复进度。","Switched. Player cannot resume."));return;}
   }
-  notify("已切集  ·  "+Path.GetFileNameWithoutExtension(s.path));
+  notify((direct?Ui.T("已打开  ·  ","Opened  ·  "):Ui.T("已切集  ·  ","Switched  ·  "))+Path.GetFileNameWithoutExtension(s.path));
  }
  public void Tick(Sample s,Rectangle viewport,bool full,bool mainFocus,bool free,Point cursor){
   double now=Ribbon.Now;

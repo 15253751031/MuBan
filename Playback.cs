@@ -14,7 +14,7 @@ sealed class Sample {
  public Windows.Media.Control.GlobalSystemMediaTransportControlsSession remote;
  public int contentPid;public double aspect;
  public bool canSpeed;
- public string Label{get{return kind==PlayerKind.Pot?"PotPlayer":kind==PlayerKind.Windows?"媒体播放器":"MPC-BE";}}
+ public string Label{get{return kind==PlayerKind.Pot?"PotPlayer":kind==PlayerKind.Windows?Ui.T("媒体播放器","Media Player"):"MPC-BE";}}
  public string Key{get{return kind+"|"+hwnd+"|"+title+"|"+(path??"");}}
  public Sample WithFile(string file){
   var copy=(Sample)MemberwiseClone();copy.path=file;

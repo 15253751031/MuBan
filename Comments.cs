@@ -77,7 +77,7 @@ static class Sources {
   return ImportAss(path);
  }
  static List<Item> ImportAss(string path){
-  if(new FileInfo(path).Length>24000000)throw new Exception("弹幕文件过大，请按单集导入。");
+  if(new FileInfo(path).Length>24000000)throw new Exception(Ui.T("弹幕文件过大，请按单集导入。","File too large. Import one episode at a time."));
   var result=new List<Item>();
   foreach(var line in File.ReadLines(path,Encoding.UTF8)){
    if(!line.StartsWith("Dialogue:",StringComparison.OrdinalIgnoreCase)||line.Length>1600)continue;
@@ -89,11 +89,11 @@ static class Sources {
    string txt=Regex.Replace(s,@"\{[^}]*\}","").Replace(@"\N"," ").Replace(@"\n"," ").Trim();
    if(time.TotalSeconds>=0&&txt.Length>0&&txt.Length<=120)result.Add(new Item(time.TotalSeconds,rgb,txt,s.Contains(@"\pos(")));
   }
-  if(result.Count==0)throw new Exception("没有识别到移动或定位弹幕。请选择含有弹幕的 ASS/SSA 文件。");
+  if(result.Count==0)throw new Exception(Ui.T("没有识别到移动或定位弹幕。请选择含有弹幕的 ASS/SSA 文件。","No moving or positioned comments found. Choose a danmaku ASS or SSA file."));
   return result.OrderBy(q=>q.t).ToList();
  }
  static List<Item> ImportXml(string path){
-  if(new FileInfo(path).Length>80000000)throw new Exception("弹幕文件过大，请按单集导入。");
+  if(new FileInfo(path).Length>80000000)throw new Exception(Ui.T("弹幕文件过大，请按单集导入。","File too large. Import one episode at a time."));
   var result=new List<Item>();
   var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,IgnoreComments=true,IgnoreProcessingInstructions=true,IgnoreWhitespace=true};
   try{
@@ -113,8 +113,8 @@ static class Sources {
      }else reader.Read();
     }
    }
-  }catch(XmlException){throw new Exception("B 站 XML 弹幕格式有误。");}
-  if(result.Count==0)throw new Exception("没有识别到 B 站 XML 弹幕。");
+  }catch(XmlException){throw new Exception(Ui.T("B 站 XML 弹幕格式有误。","Invalid Bilibili XML format."));}
+  if(result.Count==0)throw new Exception(Ui.T("没有识别到 B 站 XML 弹幕。","No Bilibili comments found in the XML file."));
   return result.OrderBy(q=>q.t).ToList();
  }
 }

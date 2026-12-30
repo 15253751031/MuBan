@@ -73,13 +73,13 @@ static class Lexicon {
   return record[0]+(record[1].Length>0?"  /"+record[1]+"/":"")+"   "+record[2].Replace(" | ","  ·  ");
  }
  public static string Explain(string text){
-  var key=Normalize(text);if(key.Length==0)return "请点选英文单词，或拖选短语。";
+  var key=Normalize(text);if(key.Length==0)return Ui.T("请点选英文单词，或拖选短语。","Click a word or drag across a phrase.");
   var words=key.Split(' ');var result=new List<string>();string note;
   if(notes.TryGetValue(key,out note))result.Add(key+"   "+note);
   var item=Find(key);
   if(item!=null){
    if(item[3].Length>0){
-    string root=Brief(Find(item[3]));if(root.Length>0)result.Add("原形  "+root);
+    string root=Brief(Find(item[3]));if(root.Length>0)result.Add(Ui.T("原形  ","Base form  ")+root);
    }
    if(Brief(item).Length>0&&result.Count<2&&!notes.ContainsKey(key))result.Add(Brief(item));
   }
@@ -91,7 +91,7 @@ static class Lexicon {
     else{string phrase=Brief(Find(baseForm));if(phrase.Length>0)result.Add(phrase);}
    }
    if(result.Count==0){
-    result.Add("未收录这组搭配。下面列出所选词义，点「语境解释」可查组合含义。");
+    result.Add(Ui.T("未收录这组搭配。下面列出所选词义，点「语境解释」可查组合含义。","No match for this phrase. Individual definitions follow. Try Explain for the full expression."));
     foreach(var word in words.Distinct().Take(12)){
      var e=Find(word);if(e==null)continue;
      if(e[2]==""&&e[3]!="")e=Find(e[3]);
@@ -99,7 +99,7 @@ static class Lexicon {
     }
    }
   }
-  if(result.Count==0)return "词典没有收录这个词。请核对拼写，或点「语境解释」。";
+  if(result.Count==0)return Ui.T("词典没有收录这个词。请核对拼写，或点「语境解释」。","No entry found. Check the spelling or try Explain.");
   return string.Join("\r\n\r\n",result);
  }
  public static string InLine(string phrase,string line){
@@ -108,7 +108,7 @@ static class Lexicon {
    foreach(var n in notes.OrderByDescending(n=>n.Key.Length)){
     if(n.Key.IndexOf(' ')<0||!context.Contains(" "+n.Key+" "))continue;
     if((" "+n.Key+" ").Contains(" "+key+" ")||(" "+key+" ").Contains(" "+n.Key+" ")){
-     string hint="句中搭配   "+n.Key+"   "+n.Value;
+     string hint=Ui.T("句中搭配   ","In this line   ")+n.Key+"   "+n.Value;
      return hint+"\r\n\r\n"+Explain(phrase);
     }
    }
@@ -165,14 +165,14 @@ example 自拟一句在另一场景用同一表达的简短地道英文，transl
   return value.Replace("\r\n","\n").Replace("\n","\r\n");
  }
  public static string Error(int code){
-  if(code==401||code==403)return "密钥无效或没有权限，请检查 API 设置。";
-  if(code==402)return "DeepSeek 账户余额不足。离线词典仍可使用。";
-  if(code==429)return "请求过于频繁，请稍后再试。";
-  return "DeepSeek 暂时无法完成请求（HTTP "+code+"）。请稍后再试。";
+  if(code==401||code==403)return Ui.T("密钥无效或没有权限，请检查 API 设置。","Invalid API key or insufficient access. Check API settings.");
+  if(code==402)return Ui.T("DeepSeek 账户余额不足。离线词典仍可使用。","DeepSeek balance too low. Offline lookup is still available.");
+  if(code==429)return Ui.T("请求过于频繁，请稍后再试。","Too many requests. Try again later.");
+  return Ui.T("DeepSeek 暂时无法完成请求（HTTP ","DeepSeek is unavailable (HTTP ")+code+Ui.T("）。请稍后再试。","). Try again later.");
  }
  public static async Task<string> Explain(string phrase,string line,string key,CancellationToken cancel){
-  if(string.IsNullOrWhiteSpace(key))return "尚未配置 DeepSeek API Key。";
-  if(string.IsNullOrWhiteSpace(phrase)||line.Length>400||phrase.Length>400)return "请选择 1 至 400 个字符。";
+  if(string.IsNullOrWhiteSpace(key))return Ui.T("尚未配置 DeepSeek API Key。","DeepSeek API key missing.");
+  if(string.IsNullOrWhiteSpace(phrase)||line.Length>400||phrase.Length>400)return Ui.T("请选择 1 至 400 个字符。","Select 1 to 400 characters.");
   using(var req=new HttpRequestMessage(HttpMethod.Post,Endpoint)){
    req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
    req.Content=new StringContent(Body(phrase,line),Encoding.UTF8,"application/json");

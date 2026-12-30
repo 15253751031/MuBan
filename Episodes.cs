@@ -103,9 +103,9 @@ static class EpisodePlayer {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr SendMessageTimeout(IntPtr w,uint msg,IntPtr from,ref CopyData data,uint flags,uint timeout,out IntPtr reply);
  [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")]static extern bool AllowSetForegroundWindow(int pid);
- public static bool Open(Sample media,string target,int second){
+ public static bool Open(Sample media,string target,int second,bool filePicked=false){
   if(!PlayerControl.Owns(media)||!MediaFiles.Local(target)||!VideoPath.IsVideo(target))return false;
-  if(!string.Equals(Path.GetDirectoryName(media.path),Path.GetDirectoryName(target),StringComparison.OrdinalIgnoreCase))return false;
+  if(!filePicked&&!string.Equals(Path.GetDirectoryName(media.path),Path.GetDirectoryName(target),StringComparison.OrdinalIgnoreCase))return false;
   if(media.kind==PlayerKind.Mpc){
    var args=new[]{"/play","/start",((long)second*1000).ToString(CultureInfo.InvariantCulture),target};
    var bytes=Encoding.Unicode.GetBytes(string.Join("\0",args)+"\0");

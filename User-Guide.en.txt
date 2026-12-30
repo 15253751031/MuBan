@@ -1,0 +1,44 @@
+MuBan 3.6  ·  Windows x64
+
+Getting started
+1. Extract the archive and run MuBan.exe as a normal user. Close any earlier instance first. Windows 11 x64 is recommended. The app requires .NET Framework 4.8.
+2. Click English or 简体中文 at the top to change the interface. Close any active lookup first. The choice is saved in language.txt. On first use, Chinese Windows systems start in Simplified Chinese and others in English. English words and idioms have Chinese definitions.
+3. Choose Open video, press Ctrl + O in MuBan or drop one video on the window. MuBan uses the connected player where supported, otherwise the Windows default for the file type. Use MPC-BE, PotPlayer or Windows 11 Media Player. Minimize MuBan to keep it running.
+4. To add scrolling comments (danmaku), drop a video and a comment file together. Check the filenames and count, then save the pair. You can pair files before starting playback. Use only files you have permission to use.
+
+Recent videos and progress
+• Resume opens the last video. Replay starts a finished video over. To player brings the active player forward.
+• Open video returns to the last available folder and preselects the file if it still exists. Recent lists up to ten videos. Hover to see the full path.
+• Clear recent videos removes only MuBan's recent list. It keeps progress and file pairs. On first upgrade, MuBan can recover existing files from local MPC-BE history if they have saved MuBan progress.
+
+Right arrow
+• With the player in front, tap → to seek forward by the MPC-BE skip interval or five seconds in other supported players.
+• Hold → alone for about 0.32 seconds to switch to the target speed. Release to restore the previous speed. This also works without danmaku.
+• Choose Hold → 2× under Danmaku files. Set the target from 1× to 4× and save. It is an absolute speed. If the previous speed was 1.25×, a 2× target plays at 2× while held.
+
+Episodes
+• Press Alt + E in the player or choose Episodes in MuBan. In fullscreen, hover at the middle of the right edge for a third of a second. Press Esc or click × to close.
+• Videos in the same folder appear in numerical order. The current episode is highlighted and progress appears below each number. A and B distinguish alternate versions. Hover to see the filename.
+• Select an episode to switch video and danmaku together. Turn Resume off in the drawer to start over. Finished episodes start from the beginning. If the file path is missing, choose Link video and select the file currently playing.
+
+Danmaku
+• For automatic matching, put Film.danmaku.xml next to Film.mp4 or in a Danmaku or 弹幕 subfolder. Supported formats include Bilibili XML and ASS/SSA files with moving or positioned comments.
+• Manual pairs take priority. Auto-match clears the current manual pair. Your original video and comment files stay unchanged.
+• Load file can attach comments temporarily if the video path is unknown. Use Link video to identify the video, then save a pair. Check the filename before switching.
+• Each offset step is half a second. Minus shows comments earlier and plus shows them later. A different edit or frame rate may require retiming the file.
+
+Looking up words
+• Click an English subtitle word or drag across a phrase. Alt + Q opens the full lookup panel. Press it again to refresh the line. Outside edit mode, Space resumes playback and Esc closes lookup.
+• If clicks do nothing, install Windows English OCR and restart MuBan. Make sure the subtitles are visible. You can also type text in the lookup panel. FFmpeg and ffprobe on PATH can help read embedded subtitles.
+• Offline dictionary lookup needs no API key. Choose Explain to request a Chinese explanation from DeepSeek with the selected words. Include line also sends the original English line. Your API account may be charged. MuBan does not send screenshots or video to this service.
+
+Troubleshooting
+• MPC-BE 1.9.3 has been tested for hold speed, release, episode switching and resume. Episode switching and resume are unverified on PotPlayer and Windows Media Player. Control support varies by player.
+• Keep the player in front and run both apps with the same privileges. MPC-BE does not need its web interface enabled. Windows Media Player needs to publish its media timeline. Some formats or versions may omit paths or precise positions.
+• Use standard fullscreen instead of exclusive fullscreen. Protected video may prevent overlays or screen recognition.
+
+Privacy and licensing
+• Player detection checks media position, window titles, relevant process arguments and recent files locally. Screen lookup uses local OCR. The right-arrow feature uses a keyboard hook. MuBan does not keep a keystroke log.
+• Settings stay under %LOCALAPPDATA%\MPCBE-Danmaku for compatibility. Keep this folder private. Manual pairs contain full paths. Recent paths in recent.dat and local API keys are encrypted for your Windows account. Clear local key in DeepSeek setup removes the saved key. Manage DEEPSEEK_API_KEY separately.
+• Progress uses path hashes in progress.json. Close MuBan before deleting this file to reset progress. Window size is stored in window-size.txt.
+• This unsigned release includes no videos, episode comments or API keys. See LICENSE for the MIT license and THIRD-PARTY-NOTICES.txt for dictionary attribution.

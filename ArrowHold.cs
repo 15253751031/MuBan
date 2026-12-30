@@ -135,19 +135,19 @@ sealed class ArrowHold : IDisposable {
 sealed class ArrowSpeedDialog:StudyBase {
  NumericUpDown value;
  public int SpeedPercent{get{return (int)Math.Round(value.Value*100m);}}
- public ArrowSpeedDialog(int current):base("幕伴 MuBan · 长按倍速",Screen.PrimaryScreen.WorkingArea,420,250){
-  L(20,14,380,30,"长按右箭头倍速",19,true);
-  L(20,52,380,42,"只影响按住右箭头时的临时播放速度，松开后恢复原速度。",12);
-  L(20,104,90,30,"倍速",14,true);
+ public ArrowSpeedDialog(int current):base(Ui.T("幕伴 MuBan · 长按倍速","MuBan · Hold speed"),Screen.PrimaryScreen.WorkingArea,420,250){
+  L(20,14,380,30,Ui.T("长按右箭头倍速","Hold the right arrow"),19,true);
+  L(20,52,380,42,Ui.T("只影响按住右箭头时的临时播放速度，松开后恢复原速度。","Hold → to use this speed. Release to return to your previous speed."),12);
+  L(20,104,90,30,Ui.T("倍速","Speed"),14,true);
   value=new NumericUpDown{
    Bounds=R(112,104,128,34),Minimum=1.00m,Maximum=4.00m,DecimalPlaces=2,Increment=.05m,
    Value=Math.Max(1.00m,Math.Min(4.00m,current/100m)),Font=Theme.F(16,false),BackColor=Theme.Paper,ForeColor=Theme.Main,
    BorderStyle=BorderStyle.FixedSingle,TextAlign=HorizontalAlignment.Right
   };
   Controls.Add(value);L(248,104,40,30,"×",18,true);
-  L(20,146,380,28,"例如 1.25、1.5、2、2.5、3。",12);
-  B(210,190,86,36,"取消",Close);
-  B(306,190,94,36,"保存",Save,true);
+  L(20,146,380,28,Ui.T("例如 1.25、1.5、2、2.5、3。","Examples include 1.25, 1.5, 2, 2.5 and 3."),12);
+  B(210,190,86,36,Ui.T("取消","Cancel"),Close);
+  B(306,190,94,36,Ui.T("保存","Save"),Save,true);
  }
  void Save(){DialogResult=DialogResult.OK;Close();}
 }
